@@ -4,6 +4,8 @@
 
 ### Added
 
+- `$mira->retract($eventId, $reason)` withdraws an event sent before, as `$retract`:
+  a lead your CRM deleted or marked as spam. Needs `mirafive/sdk-php` 2.3, which has `retract()`.
 - `mirafive_script()` takes `integrity` (and `script.integrity`) for a pinned release, and
   `consent: 'shopify'` for a Shopify storefront.
 - `bin/console mirafive:check` checks the script tag's settings too, and reports a host that is not
