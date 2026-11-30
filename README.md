@@ -117,8 +117,9 @@ mirafive:
   messenger: null # true (messenger.default_bus) or a bus id: send batches through Messenger
   cache: cache.app # a PSR-6 or PSR-16 pool that shares the delivery breaker; null for none
   script:
-    src: null # default: the MIRA FIVE CDN, or {host}/sdk/mira.js for another host
-    consent: auto # auto, granted, denied, analytics
+    src: null # default: the MIRA FIVE CDN, or {host}/sdk/v2/mira.js for another host
+    integrity: null # a pinned release's sha384-… hash, with src set to that release's own URL
+    consent: auto # auto, granted, denied, analytics, shopify
     autocapture: true # false, or parts to turn off: { forms: false, outbound: false }
   timeout_ms: 3000
   flush_deadline_ms: 3000
@@ -128,6 +129,9 @@ mirafive:
 
 Without a secret key nothing is sent and nothing is logged, which keeps local development quiet;
 `bin/console mirafive:check` tells you why.
+
+Sharing the delivery breaker through `cache` needs `psr/simple-cache` next to `symfony/cache`
+(`composer require psr/simple-cache`); without it, each PHP process keeps its own breaker.
 
 ## API
 
@@ -236,15 +240,18 @@ The browser SDK printed by `mirafive_script()` follows your consent banner itsel
 
 | Option        | Default                    | Meaning                                                                                                 |
 | ------------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `consent`     | `script.consent`, `auto`   | `auto` follows the CMP; `granted`, `denied`, or `analytics` (analytics yes, marketing no)               |
+| `consent`     | `script.consent`, `auto`   | `auto` follows the CMP; `granted`, `denied`, `analytics` (analytics yes, marketing no), or `shopify`    |
 | `autocapture` | `script.autocapture`, true | `false` turns off all automatic events; or parts: `spa`, `engagement`, `outbound`, `downloads`, `forms` |
 | `src`, `host` | from the config            | Where the SDK loads from and where it sends                                                             |
+| `integrity`   | `script.integrity`         | Subresource Integrity of a pinned release; needs `src` set to that release's own URL                    |
 | `debug`       | `false`                    | Logs what the SDK does to the browser console                                                           |
 | `nonce`       | (none)                     | A Content Security Policy nonce for both tags                                                           |
 
 It prints the tag the MIRA FIVE dashboard shows: a stub that queues `mira(…)` calls made before the
-SDK has loaded, then the SDK. Nothing is printed with `enabled: false` or without a public key. A
-secret key is never printed: the tag becomes an HTML comment and the problem is logged.
+SDK has loaded, then the SDK from its current major version (`/sdk/v2/mira.js`), which gets fixes
+but never a breaking release. Nothing is printed with `enabled: false` or without a public key. It
+never breaks a page: a secret key, an unknown option or anything else that goes wrong prints
+nothing and is logged as an error, and `bin/console mirafive:check` names it.
 
 ## Messenger and worker runtimes
 
@@ -343,8 +350,9 @@ asks the ingest whether the key works; nothing is stored or counted.
 - **`batch dropped: HTTP 401 unknown_key`.** The key is wrong, revoked or from another host.
 - **`MIRAFIVE_SECRET_KEY holds a public key`.** Server code needs `mira_sk_…`; `mira_pk_…` is for
   the script tag.
-- **`mirafive_script()` prints an HTML comment.** `MIRAFIVE_PUBLIC_KEY` holds a secret key; the log
-  says so.
+- **`mirafive_script()` prints nothing.** The log and `bin/console mirafive:check` say why: most
+  often `MIRAFIVE_PUBLIC_KEY` holds a secret key (rotate that key if a page was ever served with it
+  elsewhere) or an option is misspelled.
 - **Messages pile up.** Run `bin/console messenger:consume mirafive` with `MIRAFIVE_SECRET_KEY` set.
 - **`revenue: amount must be an integer in minor units`.** Send cents: `1999`, not `19.99`.
 
@@ -358,3 +366,31 @@ composer check   # pint --test, phpstan (max, strict, Symfony extension), pest
 ## License
 
 MIT, Cloo GmbH. See [LICENSE](LICENSE).
+
+## For AI coding assistants
+
+Rules for integrating MIRA FIVE correctly. They hold for every MIRA FIVE SDK.
+
+- **Install:** `composer require mirafive/sdk-symfony`, register `MiraFive\Symfony\MiraFiveBundle`
+  if Flex did not, then `bin/console mirafive:check`. No configuration file is needed.
+- **Keys:** the secret key (`mira_sk_…`) goes only into `MIRAFIVE_SECRET_KEY` (`.env.local` or
+  Symfony secrets), never into a Twig template, JavaScript or a repository. The public key
+  (`mira_pk_…`) goes into `MIRAFIVE_PUBLIC_KEY`; only `mirafive_script()` prints it. The SDK
+  refuses the wrong key in each place.
+- **Configure** with the `MIRAFIVE_*` variables; add `config/packages/mirafive.yaml` only to change
+  an option. Inject `MiraFive\Mira`; do not construct it yourself.
+- **Money** is sent only from the server: integer minor units plus an ISO 4217 currency
+  (`amount: 1999, currency: 'EUR'` is 19.99 EUR), never floats like `19.99`.
+- **Count once:** give money an `entryId` from the payment provider (`stripe:in_123`), so the
+  Stripe connector and retries do not double it. Give business events a stable id:
+  `eventId: Mira::eventIdFor('order:123:paid')`. The same key gives the same id in every SDK.
+- **Personal data** never goes into event names or properties. Use your own user id (not an email)
+  for `identify`; put email, name and phone in its traits, which MIRA FIVE encrypts at rest.
+- **Consent:** keep `script.consent: auto`; the browser SDK follows the site's consent banner. Do
+  not gate `mirafive_script()` behind consent yourself: without consent it is cookieless and still
+  counts. Server facts (a paid invoice) keep the default `not_applicable`.
+- **Never block on analytics:** event methods return nothing and never throw. Do not wrap them in
+  `try`, do not call `flush()` in a request (the bundle flushes after the response) and do not
+  dispatch your own messages for them: set `mirafive.messenger` instead.
+- **Server events and visitors:** pass the browser's `mira.anonymousId` to your server and set it
+  as `anonymousId` on server events, so a purchase joins the visit and its source.

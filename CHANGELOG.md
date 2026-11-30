@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `mirafive_script()` takes `integrity` (and `script.integrity`) for a pinned release, and
+  `consent: 'shopify'` for a Shopify storefront.
+- `bin/console mirafive:check` checks the script tag's settings too, and reports a host that is not
+  an origin instead of failing to build the client.
+
+### Changed
+
+- Requires [`mirafive/sdk-php`](https://github.com/mirafive/sdk-php) 2.3, whose script tag loads
+  the web SDK's current major (`/sdk/v2/mira.js`), which hands nothing to Messenger with a public
+  key, and which sends order details on `revenue()` and custom external ids on `identify()`.
+- `mirafive_script()` never throws into a page: an unknown option, or anything else that goes
+  wrong, prints nothing and is logged. A secret key in `MIRAFIVE_PUBLIC_KEY` prints nothing either,
+  instead of an HTML comment.
+- `psr/log` and `psr/simple-cache` are no longer required. Symfony brings `psr/log`; sharing the
+  delivery breaker through `cache` needs `psr/simple-cache` (`composer require psr/simple-cache`),
+  else each process keeps its own.
+- `mirafive:check` masks the public key like the secret key.
+
 ## 2.2.0 — 2026-11-10
 
 ### Added
