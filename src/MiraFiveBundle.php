@@ -77,11 +77,15 @@ final class MiraFiveBundle extends AbstractBundle
             ->addDefaultsIfNotSet()
             ->children()
             ->scalarNode('src')
-            ->info('Where the browser SDK loads from. Default: the MIRA FIVE CDN, or {host}/sdk/mira.js for another host.')
+            ->info('Where the browser SDK loads from. Default: the MIRA FIVE CDN, or {host}/sdk/v2/mira.js for another host.')
+            ->defaultNull()
+            ->end()
+            ->scalarNode('integrity')
+            ->info('A pinned release\'s integrity hash (sha384-…), with src set to that release\'s own URL; both from the dashboard.')
             ->defaultNull()
             ->end()
             ->enumNode('consent')
-            ->info('auto follows the consent banner; analytics: analytics yes, marketing no.')
+            ->info('auto follows the consent banner; analytics: analytics yes, marketing no; shopify on a Shopify storefront.')
             ->values(ScriptTag::CONSENT)
             ->defaultValue('auto')
             ->end()
@@ -149,7 +153,7 @@ final class MiraFiveBundle extends AbstractBundle
             ->tag('kernel.event_subscriber');
 
         $services->set(CheckCommand::class)
-            ->args([service(ClientFactory::class), $config['public_key']])
+            ->args([service(ClientFactory::class), $config['public_key'], $config['script']])
             ->tag('console.command', ['command' => CheckCommand::NAME, 'description' => CheckCommand::DESCRIPTION]);
 
         if (is_string($bus)) {

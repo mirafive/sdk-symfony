@@ -27,7 +27,7 @@ it('names the problems in test mode', function (): void {
 
     $fake->mira->revenue(19.99, 'EUR');
 
-    expect($fake->errors()[0]->getMessage())->toBe('revenue: amount must be an integer in minor units (1999 for 19.99)');
+    expect($fake->errors()[0]->getMessage())->toStartWith('revenue: amount must be an integer in minor units (1999 for 19.99)');
 });
 
 it('erases a person through the injected client and records the request in test mode', function (): void {

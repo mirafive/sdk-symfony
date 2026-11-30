@@ -73,3 +73,15 @@ it('fails a batch on a worker without a secret key', function (): void {
 
     $handler(new DeliverBatch('{"stream":"s","seq":1,"events":[{}]}'));
 })->throws(UnrecoverableMessageHandlingException::class, 'no secret key');
+
+it('hands nothing to Messenger with a public key in place of the secret key', function (): void {
+    $kernel = $this->boot(['messenger' => true, 'secret_key' => 'mira_pk_live_1'], messengerConfig());
+
+    $this->serve($kernel, Request::create('/track'));
+
+    $queue = $this->service($kernel, 'messenger.transport.mirafive');
+    assert($queue instanceof InMemoryTransport);
+
+    expect($queue->getSent())->toBe([])
+        ->and($this->recording($kernel)->requests())->toBe([]);
+});

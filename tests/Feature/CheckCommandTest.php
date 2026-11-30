@@ -46,5 +46,28 @@ it('fails on a missing or swapped key, or when switched off', function (array $c
     'no key' => [['secret_key' => null], 'No secret key'],
     'public key' => [['secret_key' => 'mira_pk_live_1'], 'holds a public key'],
     'secret as public' => [['public_key' => 'mira_sk_live_1'], 'MIRAFIVE_PUBLIC_KEY holds a secret key'],
+    'script integrity without a pinned src' => [['script' => ['integrity' => 'sha384-abc']], 'mirafive_script() prints nothing: script integrity needs src'],
     'switched off' => [['enabled' => false], 'switched off'],
 ]);
+
+it('never prints a key in full', function (): void {
+    $kernel = $this->boot(['public_key' => 'mira_sk_live_publicSlotTail']);
+    $display = check($kernel)->getDisplay();
+
+    expect($display)->toContain('(a secret key!)')
+        ->and($display)->not->toContain('publicSlotTail')
+        ->and($display)->not->toContain('secretTail');
+
+    $kernel = $this->boot();
+    $this->recording($kernel)->answerNext(answer(200, ['ok' => true, 'key' => 'secret']));
+
+    expect(check($kernel)->getDisplay())->toContain('mira_pk_live…')->not->toContain('mira_pk_live_123');
+});
+
+it('reports a host that is not an origin instead of failing to build the client', function (): void {
+    $kernel = $this->boot(['host' => 'https://events.mirafive.io/v1']);
+    $tester = check($kernel);
+
+    expect($tester->getStatusCode())->toBe(1)
+        ->and(preg_replace('/\s+/', ' ', $tester->getDisplay()))->toContain('must be an origin');
+});

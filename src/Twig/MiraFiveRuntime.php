@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace MiraFive\Symfony\Twig;
 
-use InvalidArgumentException;
 use MiraFive\MiraError;
 use MiraFive\ScriptTag;
 use MiraFive\Symfony\ClientFactory;
 use Psr\Log\LoggerInterface;
+use Throwable;
 use Twig\Extension\RuntimeExtensionInterface;
 
 /** What `{{ mirafive_script() }}` prints: the browser SDK with the public key. */
 final readonly class MiraFiveRuntime implements RuntimeExtensionInterface
 {
-    private const array OPTIONS = ['consent', 'autocapture', 'src', 'host', 'debug', 'nonce'];
+    private const array OPTIONS = ['consent', 'autocapture', 'src', 'integrity', 'host', 'debug', 'nonce'];
 
     /**
      * @param  array<array-key, mixed>  $script  the bundle's `script` configuration
@@ -27,24 +27,24 @@ final readonly class MiraFiveRuntime implements RuntimeExtensionInterface
     ) {}
 
     /**
-     * Nothing when disabled or without a public key. A secret key is never printed: the tag is
-     * replaced by an HTML comment and the problem is logged.
+     * Nothing when disabled or without a public key. It never throws into the page: a secret key,
+     * an unknown option or anything else that goes wrong prints nothing and is logged.
      *
-     * @param  array<array-key, mixed>  $options  consent ('auto', 'granted', 'denied', 'analytics'), autocapture (bool or {forms: false, …}), src, host, debug, nonce
+     * @param  array<array-key, mixed>  $options  consent ('auto', 'granted', 'denied', 'analytics', 'shopify'), autocapture (bool or {forms: false, …}), src, integrity, host, debug, nonce
      */
     public function script(array $options = []): string
     {
-        $unknown = array_diff(array_keys($options), self::OPTIONS);
-
-        if ($unknown !== []) {
-            throw new InvalidArgumentException('mirafive_script() does not know '.implode(', ', $unknown).'; it takes '.implode(', ', self::OPTIONS).'.');
-        }
-
-        if (! $this->clients->switchedOn()) {
-            return '';
-        }
-
         try {
+            if (! $this->clients->switchedOn()) {
+                return '';
+            }
+
+            $unknown = array_diff(array_keys($options), self::OPTIONS);
+
+            if ($unknown !== []) {
+                throw new MiraError('mirafive_script() does not know '.implode(', ', $unknown).'; it takes '.implode(', ', self::OPTIONS).'.', reason: 'config');
+            }
+
             return ScriptTag::render(
                 publicKey: $this->publicKey ?? '',
                 host: self::string($options, 'host') ?? $this->clients->host(),
@@ -53,16 +53,30 @@ final readonly class MiraFiveRuntime implements RuntimeExtensionInterface
                 autocapture: self::autocapture($options['autocapture'] ?? $this->script['autocapture'] ?? true),
                 debug: ($options['debug'] ?? false) === true,
                 nonce: self::string($options, 'nonce'),
+                integrity: self::string($options, 'integrity') ?? self::string($this->script, 'integrity'),
+                onError: $this->log(...),
             );
-        } catch (MiraError $error) {
-            $this->logger?->error('[mirafive] '.$error->getMessage());
+        } catch (Throwable $exception) {
+            $this->log($exception);
 
-            return '<!-- MIRA FIVE: the script tag was not printed, see the log -->';
+            return '';
+        }
+    }
+
+    /** The message only: a trace would carry the arguments, the key among them. */
+    private function log(Throwable $problem): void
+    {
+        try {
+            $this->logger?->error('[mirafive] the script tag was not printed: '.$problem->getMessage());
+        } catch (Throwable) {
+            // A broken logger must not break the page either.
         }
     }
 
     /**
      * @return bool|array<string, bool>
+     *
+     * @throws MiraError
      */
     private static function autocapture(mixed $value): bool|array
     {
@@ -71,7 +85,7 @@ final readonly class MiraFiveRuntime implements RuntimeExtensionInterface
         }
 
         if (! is_array($value)) {
-            throw new InvalidArgumentException('mirafive_script() autocapture is true, false, or a map such as {forms: false}.');
+            throw new MiraError('mirafive_script() autocapture is true, false, or a map such as {forms: false}.', reason: 'config');
         }
 
         $switches = [];
