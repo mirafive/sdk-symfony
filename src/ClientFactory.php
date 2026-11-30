@@ -124,7 +124,8 @@ final class ClientFactory implements ResetInterface
     {
         return match (true) {
             $this->cache === null, $this->cache instanceof CacheInterface => $this->cache,
-            $this->cache instanceof CacheItemPoolInterface && class_exists(Psr16Cache::class) => new Psr16Cache($this->cache),
+            // psr/simple-cache is a suggestion: without it the breaker stays per process.
+            $this->cache instanceof CacheItemPoolInterface && interface_exists(CacheInterface::class) && class_exists(Psr16Cache::class) => new Psr16Cache($this->cache),
             $this->cache instanceof CacheItemPoolInterface => null,
             default => throw new InvalidArgumentException('mirafive.cache must name a PSR-16 or PSR-6 cache service, got '.$this->cache::class.'.'),
         };
