@@ -72,6 +72,10 @@ final class MiraFiveBundle extends AbstractBundle
             ->info('A PSR-16 or PSR-6 cache service id that shares the delivery breaker between processes; null for none.')
             ->defaultValue('cache.app')
             ->end()
+            ->scalarNode('spool')
+            ->info('The directory where events wait that could not be delivered, until a later request sends them. null: a private one in the system\'s temporary directory; false: in memory only, lost when the process ends.')
+            ->defaultNull()
+            ->end()
             ->arrayNode('script')
             ->info('What mirafive_script() prints. Options passed to the function win.')
             ->addDefaultsIfNotSet()
@@ -142,6 +146,7 @@ final class MiraFiveBundle extends AbstractBundle
                 '$cache' => is_string($cache) && $cache !== '' ? service($cache)->ignoreOnInvalid() : null,
                 '$logger' => service('logger')->nullOnInvalid(),
                 '$test' => $test,
+                '$spool' => $test ? false : $config['spool'],
             ])
             ->tag('monolog.logger', ['channel' => 'mirafive'])
             ->tag('kernel.reset', ['method' => 'reset']);

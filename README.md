@@ -4,7 +4,8 @@
 Cloo GmbH, compliant with GDPR and TDDDG. One bundle for both sides of your app:
 
 - **Server events:** inject `MiraFive\Mira` for events, revenue and touchpoints only your server
-  knows. They are sent after the response (`kernel.terminate`), or handed to Messenger.
+  knows. They are sent after the response (`kernel.terminate`), or handed to Messenger. In an outage
+  they wait on your disk, and a later request sends them.
 - **The browser SDK:** `{{ mirafive_script() }}` prints the script tag with your public key and the
   consent mode you choose.
 - **Tests:** `mirafive.test: true` records instead of sending, with assertions.
@@ -116,6 +117,7 @@ mirafive:
   host: "%env(default::MIRAFIVE_HOST)%" # empty: https://events.mirafive.io
   messenger: null # true (messenger.default_bus) or a bus id: send batches through Messenger
   cache: cache.app # a PSR-6 or PSR-16 pool that shares the delivery breaker; null for none
+  spool: null # where events wait in an outage: a directory; null: a private temporary one; false: memory only
   script:
     src: null # default: the MIRA FIVE CDN, or {host}/sdk/v2/mira.js for another host
     integrity: null # a pinned release's sha384-… hash, with src set to that release's own URL
@@ -150,8 +152,8 @@ warnings on the `mirafive` Monolog channel.
 | `Mira::eventIdFor('order:123:paid')`                                                          | A stable event id from your own key, identical in every MIRA FIVE SDK                                                                               |
 | `flush()`                                                                                     | Sends now                                                                                                                                           |
 
-Every event method also takes `eventId`, `timestamp` (a date, epoch milliseconds or ISO string;
-past dates are fine for backfills), `consent` and `context` (`ip`, `userAgent`, `page`, `app`,
+Every event method also takes `eventId`, `timestamp` (a date, epoch seconds or milliseconds, or an
+ISO string; past dates are fine for backfills), `consent` and `context` (`ip`, `userAgent`, `page`, `app`,
 `locale`, `timezone`, `location`). The [sdk-php README](https://github.com/mirafive/sdk-php#api-reference)
 documents every argument.
 
@@ -254,6 +256,29 @@ but never a breaking release. Nothing is printed with `enabled: false` or withou
 never breaks a page: a secret key, an unknown option or anything else that goes wrong prints
 nothing and is logged as an error, and `bin/console mirafive:check` names it.
 
+### An order and the visit it came from
+
+A signed-in customer's events join by `userId`. For everyone else, `anonymousId` joins a server event
+to the visitor in the browser, and with it to the ad or link that brought them. The script tag has the
+id in `window.mira.anonymousId`, once the visitor allowed one. Send it with the form that leads to
+the order:
+
+```twig
+<form id="checkout" method="post" action="/checkout">
+  <input type="hidden" name="mira_id">
+</form>
+<script nonce="{{ csp_nonce('script') }}">
+  document.getElementById("checkout").addEventListener("submit", (event) => {
+    event.target.elements.mira_id.value = window.mira?.anonymousId ?? "";
+  });
+</script>
+```
+
+```php
+// The amount comes from your own order, never from the request.
+$this->mira->revenue(amount: $order->getTotal(), currency: 'EUR', entryId: 'shop:order:'.$order->getId(), anonymousId: $request->request->getString('mira_id'));
+```
+
 ## Messenger and worker runtimes
 
 To keep delivery off your web servers, send batches through Messenger:
@@ -273,13 +298,36 @@ framework:
 ```
 
 Each batch becomes a `DeliverBatch` message. It carries no key: the worker sends with its own
-`MIRAFIVE_SECRET_KEY`, so set it on workers too. A failed delivery is thrown for Messenger's retry
-strategy with the same events and sequence number, so a message handled twice is counted once. A
-batch the ingest refuses for good, or a worker without a key, is unrecoverable and goes to the
-failure transport.
+`MIRAFIVE_SECRET_KEY`, so set it on workers too. While the ingest cannot be reached, Messenger tries
+the message again for a day, whatever the transport's `retry_strategy` says: after 10 seconds at
+first, every hour at the end, with the same events and sequence number, so a message handled twice
+is counted once. After that, or when the ingest refuses the batch for good or the worker has no key,
+it goes to the failure transport. Configure one (`framework.messenger.failure_transport`): without it
+Messenger drops the message.
 
 In worker runtimes (FrankenPHP, RoadRunner, Swoole), the client flushes on `kernel.terminate` and
 on `kernel.reset` between requests.
+
+### Outages
+
+When the ingest, the network or your Messenger transport is down, events are written to a directory
+on this server. The next request that delivers an event of its own sends them too, with the same
+event ids and times, so nothing counts twice. An app that rarely sends events can call
+`$mira->flush()` from a cron command.
+
+By default the directory lies in the system's temporary directory, where only PHP's own user can read
+it. That one outlives a deployment and `cache:clear`, but maybe not a restart of the server. If you
+have a directory that outlives both, name it:
+
+```yaml
+mirafive:
+  spool: "%kernel.project_dir%/var/mirafive" # share it between releases, like var/log
+```
+
+Lost is only what the disk does not take or does not survive: a full disk (the log names the
+events), a process that is killed before it sent, a container that is removed. There, mount the
+directory or use Messenger. The [sdk-php README](https://github.com/mirafive/sdk-php#outages) has the
+whole list. The files hold the events as they are sent, personal data included, and never a key.
 
 ## Erasing a person (GDPR Art. 17)
 
@@ -349,6 +397,8 @@ asks the ingest whether the key works; nothing is stored or counted.
 - **Nothing arrives, nothing is logged.** `MIRAFIVE_SECRET_KEY` is not set for this environment
   (check `bin/console debug:container --env-vars`).
 - **`batch dropped: HTTP 401 unknown_key`.** The key is wrong, revoked or from another host.
+- **`not delivered after 3 attempts: …; 2 events kept for a later flush`.** The ingest could not be
+  reached. Nothing is lost: the events wait on the disk (see [Outages](#outages)).
 - **`MIRAFIVE_SECRET_KEY holds a public key`.** Server code needs `mira_sk_…`; `mira_pk_…` is for
   the script tag.
 - **`mirafive_script()` prints nothing.** The log and `bin/console mirafive:check` say why: most
@@ -427,8 +477,13 @@ package's `README.md`.
 - **Never block on analytics:** event methods return nothing and never throw. Do not wrap them in
   `try`, do not call `flush()` in a request (the bundle flushes after the response) and do not
   dispatch your own messages for them: set `mirafive.messenger` instead.
+- **Outages** need no code: events that cannot be delivered wait on the server's disk and go with a
+  later request. Where that disk does not last (containers), set `mirafive.spool` to a mounted
+  directory, or `mirafive.messenger`.
 - **Server facts and consent:** a paid invoice keeps the default `not_applicable`. For an event
   that describes what a visitor did, pass what the consent banner recorded, for example
   `consent: ['analytics' => true, 'marketing' => false]`.
-- **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
-  as `anonymousId` on server events, so a purchase joins the visit and its source.
+- **Server events and visitors:** pass the browser's `window.mira.anonymousId` to the server, for
+  example in a hidden field that is filled when the form is submitted, and set it as `anonymousId`
+  on server events, so a purchase joins the visit and its source. It is `undefined` without
+  consent: send nothing then.

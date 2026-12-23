@@ -57,8 +57,13 @@ package's `README.md`.
 - **Never block on analytics:** event methods return nothing and never throw. Do not wrap them in
   `try`, do not call `flush()` in a request (the bundle flushes after the response) and do not
   dispatch your own messages for them: set `mirafive.messenger` instead.
+- **Outages** need no code: events that cannot be delivered wait on the server's disk and go with a
+  later request. Where that disk does not last (containers), set `mirafive.spool` to a mounted
+  directory, or `mirafive.messenger`.
 - **Server facts and consent:** a paid invoice keeps the default `not_applicable`. For an event
   that describes what a visitor did, pass what the consent banner recorded, for example
   `consent: ['analytics' => true, 'marketing' => false]`.
-- **Server events and visitors:** pass the browser's `mira.anonymousId` to the server and set it
-  as `anonymousId` on server events, so a purchase joins the visit and its source.
+- **Server events and visitors:** pass the browser's `window.mira.anonymousId` to the server, for
+  example in a hidden field that is filled when the form is submitted, and set it as `anonymousId`
+  on server events, so a purchase joins the visit and its source. It is `undefined` without
+  consent: send nothing then.

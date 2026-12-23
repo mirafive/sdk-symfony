@@ -8,6 +8,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 
 it('sends what a request tracked after the response', function (): void {
@@ -46,6 +47,23 @@ it('flushes after a console command', function (): void {
     );
 
     expect($this->sent($kernel))->toHaveCount(1);
+});
+
+it('keeps an order on the disk while the ingest is down, and the next request sends it', function (): void {
+    $spool = sys_get_temp_dir().'/mirafive-symfony-'.bin2hex(random_bytes(6));
+    $kernels = [];
+
+    foreach ([1, 2] as $request) {
+        // Every request of PHP-FPM starts from nothing.
+        $kernels[] = $kernel = $this->boot(['spool' => $spool, 'max_retries' => 0]);
+        $request === 1 && $this->recording($kernel)->answerNext(answer(503));
+        $this->mira($kernel)->revenue(4900, 'EUR', entryId: "order:{$request}");
+        $kernel->getContainer()->get('services_resetter')->reset();
+    }
+
+    expect($this->sent($kernels[0]))->toBe([])
+        ->and(array_column(array_column($this->sent($kernels[1]), 'revenue'), 'entry_id'))->toBe(['order:2', 'order:1']);
+    (new Filesystem)->remove($spool);
 });
 
 it('uses the default host and reads keys from the environment', function (): void {

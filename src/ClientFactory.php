@@ -41,6 +41,7 @@ final class ClientFactory implements ResetInterface
         private readonly ?object $cache = null,
         private readonly ?LoggerInterface $logger = null,
         private readonly bool $test = false,
+        private readonly string|bool|null $spool = null,
     ) {}
 
     public static function defaultTransport(): Transport
@@ -94,6 +95,7 @@ final class ClientFactory implements ResetInterface
             flushOnShutdown: false,
             handOff: $this->handOff(),
             sleep: $this->test ? static function (): void {} : null,
+            spool: $this->spool === true ? null : $this->spool,
         );
     }
 
@@ -116,7 +118,7 @@ final class ClientFactory implements ResetInterface
         $bus = $this->bus;
 
         return $bus === null ? null : static function (string $payload) use ($bus): void {
-            $bus->dispatch(new DeliverBatch($payload));
+            $bus->dispatch(new DeliverBatch($payload, time()));
         };
     }
 

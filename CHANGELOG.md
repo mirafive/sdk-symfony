@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.4.0 — 2026-12-23
+
+### Added
+
+- Events that cannot be delivered, because the ingest, the network or your Messenger transport is
+  down, wait on this server's disk, and a later request sends them with the same event ids and
+  times. `mirafive.spool` names the directory (by default a private one in the system's temporary
+  directory); `false` turns it off.
+
+### Changed
+
+- Requires [`mirafive/sdk-php`](https://github.com/mirafive/sdk-php) 2.4, which has the spool and takes
+  epoch seconds as `timestamp`.
+- While the ingest cannot be reached, Messenger tries a batch again for a day, whatever the
+  transport's retry strategy says, and hands it to the failure transport after that. Messages that
+  2.3 queued keep to the retry strategy.
+
+### Fixed
+
+- Every order of an outage of a few seconds was lost: without Messenger at once, with it after the
+  seven seconds of its default retry strategy.
+
 ## 2.3.1 — 2026-11-30
 
 ### Added

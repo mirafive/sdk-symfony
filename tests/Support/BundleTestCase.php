@@ -54,7 +54,7 @@ abstract class BundleTestCase extends TestCase
      */
     protected function boot(array $mirafive = [], array $framework = []): TestKernel
     {
-        $kernel = new TestKernel(['secret_key' => self::KEY, 'public_key' => 'mira_pk_live_123', 'host' => 'https://ingest.test', 'cache' => null, ...$mirafive], $framework);
+        $kernel = new TestKernel(['secret_key' => self::KEY, 'public_key' => 'mira_pk_live_123', 'host' => 'https://ingest.test', 'cache' => null, 'spool' => false, ...$mirafive], $framework);
         $kernel->boot();
         $this->kernels[] = $kernel;
 
